@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kamera-Simulator</title>
+<meta name="claude:search" content="Interaktiver Kamera-Simulator, der Schritt für Schritt Blende, Verschlusszeit, ISO, Brennweite und zuletzt den Belichtungsmodus einführt. Man verschiebt Regler und sieht im Sucherbild Schärfentiefe, Bewegungsunschärfe, Rauschen, Ausschnitt und Helligkeit live. Dunkles Kameragehäuse mit Belichtungsmesser. Belichtungsdreieck, Fotografie-Lernwerkzeug.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: knapp, didaktisch, wie eine gute Kamera-Kurzanleitung
+   IDEA: das Kameragehäuse – Sucherbild plus Info-Leiste, Regler kommen Schritt für Schritt dazu
+   PICTURE: großes Sucherbild mit Radfahrer, das live auf jede Einstellung reagiert
+   COLOUR and TYPE: Gehäuseschwarz, Weiß, Signalrot des Auslösers; Barlow Condensed wie Kamerabeschriftung
+   LAYOUT: Sucher links groß, Schritte rechts; unter 860px gestapelt */
+:root{color-scheme:light dark;--bg:light-dark(#ecebe8,#121315);--ink:light-dark(#17181a,#ecebe8);--mute:light-dark(#5d5f63,#a3a5a9);--panel:light-dark(#fff,#1c1e21);--line:light-dark(#d6d4cf,#2e3135);--red:#d7261e;--body:#141517}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,.cond{font-family:"Barlow Condensed",Barlow,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{max-width:1280px;margin:0 auto;padding:clamp(12px,2vw,24px);display:grid;grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr);gap:clamp(14px,2vw,24px);align-items:start}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}}
+.cam{background:var(--body);border-radius:14px;padding:12px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.frame{position:relative;aspect-ratio:3/2;overflow:hidden;border-radius:6px;background:#000}
+.frame svg,.frame canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#noise{pointer-events:none}
+.af{position:absolute;left:50%;top:56%;width:13%;aspect-ratio:1;transform:translate(-50%,-50%);border:2px solid rgba(255,255,255,.75);border-radius:3px;pointer-events:none;mix-blend-mode:difference}
+.lcd{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding:10px 6px 2px;color:#f2f2f0;font-family:"Barlow Condensed",sans-serif;font-size:clamp(18px,2.2vw,24px);font-weight:600}
+.lcd .md{background:var(--red);color:#fff;border-radius:4px;padding:0 8px}
+.lcd span{white-space:nowrap}.lcd .dim{color:#8c8f94;font-weight:500}
+.meter{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:15px;color:#c9cbce}
+.scale{position:relative;width:170px;height:26px}
+.scale i{position:absolute;bottom:0;width:2px;height:8px;background:#9a9da2;transform:translateX(-1px)}
+.scale i.z{height:14px;background:#fff}
+.scale b{position:absolute;top:0;border:6px solid transparent;border-top:9px solid var(--red);transform:translateX(-6px);transition:left .15s}
+.scale b.out{animation:blink .6s steps(2) infinite}
+@keyframes blink{50%{opacity:.15}}
+</style>
+<div class="app">
+<section class="cam">
+<div class="frame">
+<svg id="scene" viewBox="0 0 960 640" preserveAspectRatio="xMidYMid slice" aria-label="Simuliertes Sucherbild: Radfahrer auf einer Landstraße vor Bäumen und Hügeln">
+<defs>
+<linearGradient id="gsky" x1="0" y1="0" x2="0" y2="1"><stop id="s1" offset="0"/><stop id="s2" offset="1"/></linearGradient>
+<radialGradient id="gbloom"><stop offset="0" stop-color="#ffe066"/><stop offset=".35" stop-color="#f39c34"/><stop offset="1" stop-color="#d94f70"/></radialGradient>
+<filter id="f-far" filterUnits="userSpaceOnUse" x="-120" y="-120" width="1200" height="880" color-interpolation-filters="sRGB"><feGaussianBlur id="b-far" stdDeviation=".01"/></filter>
+<filter id="f-mid" filterUnits="userSpaceOnUse" x="-120" y="-120" width="1200" height="880" color-interpolation-filters="sRGB"><feGaussianBlur id="b-mid" stdDeviation=".01"/></filter>
+<filter id="f-sub" filterUnits="userSpaceOnUse" x="-120" y="-120" width="1200" height="880" color-interpolation-filters="sRGB"><feGaussianBlur id="b-sub" stdDeviation=".01"/></filter>
+<filter id="f-rider" filterUnits="userSpaceOnUse" x="-120" y="-120" width="1200" height="880" color-interpolation-filters="sRGB"><feGaussianBlur id="b-rider" stdDeviation=".01"/></filter>
+<radialGradient id="gbok"><stop offset="0" stop-color="#ffe7a3" stop-opacity=".7"/><stop offset=".8" stop-color="#ffd977" stop-opacity=".85"/><stop offset="1" stop-color="#fff4cf"/></radialGradient>
+<circle id="disc" r="1" fill="url(#gbok)"/>
+<polygon id="hept" points="0,-1 .782,-.623 .975,.223 .434,.901 -.434,.901 -.975,.223 -.782,-.623" fill="url(#gbok)"/>
+<filter id="f-fg" filterUnits="userSpaceOnUse" x="-120" y="-120" width="1200" height="880" color-interpolation-filters="sRGB"><feGaussianBlur id="b-fg" stdDeviation=".01"/></filter>
+<g id="tree"><rect x="-5" y="-10" width="10" height="44" fill="#4a3526"/><ellipse cx="0" cy="-38" rx="34" ry="46" fill="#2f6b3a"/><ellipse cx="-10" cy="-52" rx="18" ry="22" fill="#3f8248"/></g>
+<g id="pine"><rect x="-4" y="-6" width="8" height="30" fill="#3d2b1f"/><path d="M0-110 L30-6 H-30Z" fill="#24543a"/><path d="M0-118 L18-50 H-18Z" fill="#2e6646"/></g>
+<g id="blade"><path d="M0 0 Q4-40 14-70 Q8-38 8 0Z" fill="#3e7a2e"/></g>
+</defs>
+<g filter="url(#f-far)"><g class="z">
+<rect x="-400" y="-400" width="1760" height="760" fill="url(#gsky)"/>
+<circle id="sun" cx="770" cy="130" r="34" fill="#fff6d0"/>
+<g id="clouds" fill="#fff" opacity=".85"><ellipse cx="200" cy="110" rx="90" ry="22"/><ellipse cx="250" cy="96" rx="55" ry="24"/><ellipse cx="610" cy="70" rx="70" ry="16"/></g>
+<path id="h1" d="M-400 340 L-400 260 Q-250 200-80 250 T300 236 T700 220 T1000 240 T1360 230 L1360 340Z"/>
+<path id="h2" d="M-400 340 L-400 300 Q-200 262 60 292 T520 280 T900 290 T1360 276 L1360 340Z"/>
+</g></g>
+<g filter="url(#f-mid)"><g class="z">
+<rect x="-400" y="320" width="1760" height="140" fill="#6f9a45"/>
+<g transform="translate(230 300)"><rect x="-38" y="-30" width="76" height="48" fill="#e8dcc6"/><path d="M-46-28 L0-66 L46-28Z" fill="#a8442f"/><rect x="-10" y="-8" width="18" height="26" fill="#5a4636"/><rect x="18" y="-20" width="14" height="12" fill="#9fc3d8"/></g>
+<use href="#tree" x="70" y="328"/><use href="#pine" x="120" y="328"/><use href="#tree" x="330" y="330"/><use href="#pine" x="380" y="326"/><use href="#tree" x="610" y="328"/><use href="#pine" x="660" y="330"/><use href="#tree" x="720" y="326"/><use href="#pine" x="860" y="330"/><use href="#tree" x="910" y="328"/><use href="#tree" x="-40" y="330"/><use href="#pine" x="1010" y="328"/>
+<g id="wire" fill="none" stroke="#3a3328" stroke-width="1.5"></g>
+</g></g>
+<g class="z" id="bokeh" style="mix-blend-mode:screen"></g>
+<g filter="url(#f-sub)"><g class="z">
+<rect x="-400" y="420" width="1760" height="400" fill="#5f8a3b"/>
+<rect x="-400" y="430" width="1760" height="78" fill="#5b5d61"/>
+<rect x="-400" y="430" width="1760" height="4" fill="#cfcfc8"/>
+<g fill="#f2f2ea"><rect x="-380" y="467" width="60" height="5"/><rect x="-240" y="467" width="60" height="5"/><rect x="-100" y="467" width="60" height="5"/><rect x="40" y="467" width="60" height="5"/><rect x="180" y="467" width="60" height="5"/><rect x="320" y="467" width="60" height="5"/><rect x="600" y="467" width="60" height="5"/><rect x="740" y="467" width="60" height="5"/><rect x="880" y="467" width="60" height="5"/><rect x="1020" y="467" width="60" height="5"/></g>
+<g fill="#e9e6d8"><rect x="140" y="400" width="6" height="34"/><rect x="800" y="400" width="6" height="34"/><rect x="134" y="398" width="18" height="6" fill="#d7261e"/><rect x="794" y="398" width="18" height="6" fill="#d7261e"/></g>
+</g></g>
+<g filter="url(#f-rider)"><g class="z">
+<ellipse cx="480" cy="488" rx="110" ry="8" fill="#000" opacity=".25"/>
+<g fill="none" stroke="#1d1f22" stroke-width="6"><circle cx="412" cy="446" r="38"/><circle cx="552" cy="446" r="38"/></g>
+<g fill="none" stroke="#9aa0a6" stroke-width="1.5"><path d="M412 408V484M374 446H450M385 419L439 473M439 419L385 473"/><path d="M552 408V484M514 446H590M525 419L579 473M579 419L525 473"/></g>
+<g fill="none" stroke="#e8e8e8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M412 446 L470 448 L456 382 Z"/><path d="M456 382 L530 388 L470 448"/><path d="M530 388 L552 446"/><path d="M530 388 L536 372 L552 374"/></g>
+<path d="M444 378 H470" stroke="#1d1f22" stroke-width="7" stroke-linecap="round"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M458 368 L486 404 L470 452" stroke="#262a30" stroke-width="13"/>
+<path d="M458 368 L500 390 L488 432" stroke="#33383f" stroke-width="13"/>
+<path d="M458 368 Q480 330 512 318" stroke="#d7261e" stroke-width="22"/>
+<path d="M510 322 L540 350 L550 372" stroke="#d7261e" stroke-width="10"/>
+</g>
+<circle cx="526" cy="300" r="15" fill="#e2b48f"/>
+<path d="M508 298 Q512 276 534 278 Q548 282 546 298 Z" fill="#1f6fb2"/>
+</g></g>
+<g filter="url(#f-fg)"><g class="z">
+<rect x="-400" y="600" width="1760" height="200" fill="#2f5a22"/>
+<g id="grass"></g>
+<path d="M96 640 Q90 560 104 500" stroke="#2f6a26" stroke-width="7" fill="none"/>
+<circle cx="104" cy="494" r="34" fill="url(#gbloom)"/><circle cx="104" cy="494" r="10" fill="#5b3418"/>
+<circle cx="860" cy="560" r="22" fill="url(#gbloom)"/><circle cx="860" cy="560" r="7" fill="#5b3418"/>
+<path d="M860 640 Q856 600 860 580" stroke="#2f6a26" stroke-width="5" fill="none"/>
+</g></g>
+</svg><canvas id="noise" width="480" height="320"></canvas>
+<div class="af"></div>
+</div>
+<div class="lcd" aria-live="polite">
+<span class="md" id="l-mode">M</span><span id="l-t"></span><span id="l-n"></span><span><span class="dim">ISO</span> <span id="l-iso"></span></span><span id="l-f"></span>
+<div class="meter"><span>−</span><div class="scale" id="scale"><b id="needle"></b></div><span>+</span></div>
+</div>
+</section>
+<style>
+.ctl{display:grid;gap:10px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:clamp(26px,3vw,34px);line-height:1.05;margin:0}
+.seg{display:flex;gap:6px}
+.seg button,.nav button{min-height:38px;font:600 15px Barlow,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+.seg button{flex:1 1 auto}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.steps{display:flex;gap:4px;margin:0;padding:0;list-style:none}
+.steps li{flex:1;height:5px;border-radius:3px;background:var(--line)}
+.steps li.on{background:var(--red)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.card.new{animation:pop .35s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}}
+.card.past{padding:6px 14px}
+.lab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:600}
+.lab output{font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;white-space:nowrap}
+.auto{font-size:12px;color:#fff;background:var(--red);border-radius:3px;padding:0 5px;margin-left:6px;vertical-align:2px}
+input[type=range]{width:100%;height:28px;accent-color:var(--red);margin:2px 0 0}
+input[type=range]:disabled{opacity:.45}
+.card ul{margin:4px 0 2px;padding-left:18px;font-size:15px;color:var(--mute)}
+.card.past ul{display:none}
+.card li b{color:var(--ink);font-weight:600}
+.nav{display:flex;gap:8px}
+.nav button{flex:1}
+.nav .go{background:var(--red);border-color:var(--red);color:#fff}
+.nav button:disabled{opacity:.35;cursor:default}
+[hidden]{display:none!important}
+</style>
+<aside class="ctl">
+<div class="top"><h1>Kamera-Simulator</h1><div class="seg" id="lights"><button data-l="sun">Sonne</button><button data-l="dusk">Dämmerung</button></div></div>
+<ol class="steps" id="steps" aria-label="Fortschritt"><li></li><li></li><li></li><li></li><li></li></ol>
+<div class="card" data-s="0"><div class="lab"><span>1 · Blende<span class="auto" id="a-n" hidden>auto</span></span><output id="o-n"></output></div>
+<input type="range" id="r-n" min="0" step="1" aria-label="Blende">
+<ul><li><b>f/1,4 – offen:</b> viel Licht, Hintergrund unscharf, Bokeh</li><li><b>f/22 – geschlossen:</b> wenig Licht, alles scharf</li></ul></div>
+<div class="card" data-s="1"><div class="lab"><span>2 · Verschlusszeit<span class="auto" id="a-t" hidden>auto</span></span><output id="o-t"></output></div>
+<input type="range" id="r-t" min="0" step="1" aria-label="Verschlusszeit">
+<ul><li><b>1/4000 – kurz:</b> wenig Licht, Bewegung eingefroren</li><li><b>1/15 – lang:</b> viel Licht, Bewegung verwischt</li></ul></div>
+<div class="card" data-s="2"><div class="lab"><span>3 · ISO</span><output id="o-iso"></output></div>
+<input type="range" id="r-iso" min="0" step="1" aria-label="ISO">
+<ul><li><b>ISO 100 – niedrig:</b> dunkler, sauberes Bild</li><li><b>ISO 25600 – hoch:</b> heller, starkes Rauschen</li></ul></div>
+<div class="card" data-s="3"><div class="lab"><span>4 · Brennweite</span><output id="o-f"></output></div>
+<input type="range" id="r-f" min="24" max="200" step="1" aria-label="Brennweite">
+<ul><li><b>24 mm – Weitwinkel:</b> großer Ausschnitt, mehr Schärfe</li><li><b>200 mm – Tele:</b> enger Ausschnitt, Hintergrund unscharf</li></ul></div>
+<div class="card" data-s="4"><div class="lab"><span>5 · Modus</span></div>
+<div class="seg" id="modes" style="margin-top:6px"><button data-m="M">M</button><button data-m="A">A</button><button data-m="S">S</button></div>
+<ul><li><b>M:</b> du stellst alles ein</li><li><b>A:</b> du wählst die Blende, die Kamera die Zeit</li><li><b>S:</b> du wählst die Zeit, die Kamera die Blende</li></ul></div>
+<div class="nav"><button id="next" class="go">Weiter →</button></div>
+</aside>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const AP=[1.4,1.6,1.8,2,2.2,2.5,2.8,3.2,3.5,4,4.5,5,5.6,6.3,7.1,8,9,10,11,13,14,16,18,20,22];
+const SL='1/4000 1/3200 1/2500 1/2000 1/1600 1/1250 1/1000 1/800 1/640 1/500 1/400 1/320 1/250 1/200 1/160 1/125 1/100 1/80 1/60 1/50 1/40 1/30 1/25 1/20 1/15 1/13 1/10 1/8 1/6 1/5 1/4 1/3 0,4" 0,5" 0,6" 0,8" 1" 1,3" 1,6" 2" 2,5" 3,2" 4"'.split(' ');
+const SH=SL.map(s=>s.startsWith('1/')?1/parseFloat(s.slice(2)):parseFloat(s.replace(',','.')));
+const IS=[100,200,400,800,1600,3200,6400,12800,25600];
+const NAMES=['Verschlusszeit','ISO','Brennweite','Modus'];
+const LIGHT={
+ sun:{ev:15,s1:'#2f7fd6',s2:'#a9d4f5',sun:'#fffbe6',sv:1,cl:.9,h1:'#7fa6c4',h2:'#5f8fa0'},
+ dusk:{ev:6,s1:'#141c3d',s2:'#5a4a78',sun:'#e8e6ff',sv:.8,cl:.15,h1:'#2d2f4c',h2:'#25304a'}};
+const st={m:'M',ai:15,si:9,ii:0,f:50,l:'sun',step:0,act:0};
+const L2=Math.log2,clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const snap=(arr,v)=>{let b=0,d=1e9;arr.forEach((x,i)=>{const e=Math.abs(L2(x)-L2(v));if(e<d){d=e;b=i}});return b};
+const fN=n=>'f/'+String(n).replace('.',',');
+$('r-n').max=AP.length-1;$('r-t').max=SH.length-1;$('r-iso').max=IS.length-1;
+$('grass').innerHTML=Array.from({length:70},(_,i)=>{const x=-60+i*16+(i*37%11),s=.7+(i*53%7)/10;return `<use href="#blade" transform="translate(${x} 640) scale(${(i%2?-1:1)*s} ${s})"/>`}).join('');
+{const c=$('noise'),x=c.getContext('2d'),im=x.createImageData(c.width,c.height),d=im.data;for(let i=0;i<d.length;i+=4){const g=Math.random()*255,t=(Math.random()-.5)*60;d[i]=g+t;d[i+1]=g;d[i+2]=g-t;d[i+3]=255}x.putImageData(im,0,0)}
+const BULBS=[];{const W=[];for(const[A,sag]of[[[[-160,245],[300,262],[760,240],[1120,258]],45],[[[-140,325],[240,330],[620,322],[1100,332]],34]])for(let j=0;j<A.length-1;j++){const[x0,y0]=A[j],[x1,y1]=A[j+1];let p='';for(let x=x0;x<=x1;x+=8){const u=(x-x0)/(x1-x0),y=y0+(y1-y0)*u+sag*4*u*(1-u);p+=(p?'L':'M')+x+' '+y.toFixed(1);if((x-x0)%32===16)BULBS.push([x,y+5])}W.push(`<path d="${p}"/>`)}$('wire').innerHTML=W.join('')}
+$('scale').insertAdjacentHTML('afterbegin',[-3,-2,-1,0,1,2,3].map(v=>`<i class="${v?'':'z'}" style="left:${50+v/3*50}%"></i>`).join(''));
+const blur=(id,sx,sy)=>$(id).setAttribute('stdDeviation',`${Math.max(.01,Math.min(sx,60)).toFixed(2)} ${Math.max(.01,Math.min(sy,60)).toFixed(2)}`);
+function update(){
+ const lt=LIGHT[st.l],iso=IS[st.ii],E=lt.ev+L2(iso/100),m=st.step>=4?st.m:'M';
+ if(m==='A')st.si=snap(SH,AP[st.ai]**2/2**E);
+ if(m==='S')st.ai=snap(AP,Math.sqrt(SH[st.si]*2**E));
+ const N=AP[st.ai],t=SH[st.si],f=st.f,k=f/24,d=E-L2(N*N/t);
+ $('s1').setAttribute('stop-color',lt.s1);$('s2').setAttribute('stop-color',lt.s2);
+ $('sun').setAttribute('fill',lt.sun);$('sun').setAttribute('opacity',lt.sv);$('clouds').setAttribute('opacity',lt.cl);
+ $('h1').setAttribute('fill',lt.h1);$('h2').setAttribute('fill',lt.h2);
+ document.querySelectorAll('.z').forEach(g=>g.setAttribute('transform',`translate(480 400) scale(${k}) translate(-480 -400)`));
+ $('scene').style.filter=`brightness(${2**(clamp(d,-6,6)/2.2)})${st.l==='dusk'?' saturate(.65)':''}`;
+ const s=5000,coc=x=>Math.min(40,f*f/(N*(s-f))*Math.abs(x-s)/x*16),mov=900*t*k/3;
+ blur('b-far',coc(1e7),coc(1e7));blur('b-mid',coc(20000),coc(20000));blur('b-sub',coc(5200),coc(5200));blur('b-rider',mov,0);blur('b-fg',coc(1500),coc(1500));
+ {const D=Math.min(220,coc(30000)*5),R=Math.max(3.5,D/2),op=clamp(Math.sqrt(3.5/R),.5,1),sh=N>=4&&R>6?'#hept':'#disc',r=R/k;
+  $('bokeh').innerHTML=BULBS.map(([x,y])=>`<use href="${sh}" transform="translate(${x} ${y}) scale(${r.toFixed(2)})"/>`).join('');$('bokeh').style.opacity=op*(st.l==='dusk'?1:.75);$('gbok').querySelectorAll('stop').forEach((e,i)=>e.setAttribute('stop-color',st.l==='dusk'?['#ff9f2e','#ffb347','#ffe1a0'][i]:['#fff3cf','#ffeab0','#fffaf0'][i]))}
+ $('noise').style.opacity=(.02+.42*(L2(iso/100)/8)**1.6).toFixed(3);
+ $('l-mode').textContent=m;$('l-t').textContent=SL[st.si];$('l-n').textContent=fN(N);$('l-iso').textContent=iso;$('l-f').textContent=f+' mm';
+ $('o-n').textContent=fN(N);$('o-t').textContent=SL[st.si]+(t<1?' s':'');$('o-iso').textContent=iso;$('o-f').textContent=f+' mm';
+ $('r-n').value=st.ai;$('r-t').value=st.si;$('r-iso').value=st.ii;$('r-f').value=f;
+ $('r-n').disabled=m==='S';$('r-t').disabled=m==='A';$('a-n').hidden=m!=='S';$('a-t').hidden=m!=='A';
+ const nd=$('needle');nd.style.left=(50+clamp(d,-3,3)/3*50)+'%';nd.classList.toggle('out',Math.abs(d)>3);
+ document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===st.m));
+ document.querySelectorAll('#lights button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===st.l));
+}
+function show(){
+ document.querySelectorAll('.card').forEach(c=>{const i=+c.dataset.s;const was=c.hidden;c.hidden=i>st.step;c.classList.toggle('new',was&&!c.hidden);c.classList.toggle('past',i!==st.act)});
+ document.querySelectorAll('#steps li').forEach((l,i)=>l.classList.toggle('on',i<=st.step));
+ $('next').hidden=st.step===4;
+ $('next').textContent=st.step<4?`Weiter: ${NAMES[st.step]} →`:'';
+ update();
+}
+$('r-n').oninput=e=>{st.ai=+e.target.value;update()};
+$('r-t').oninput=e=>{st.si=+e.target.value;update()};
+$('r-iso').oninput=e=>{st.ii=+e.target.value;update()};
+$('r-f').oninput=e=>{st.f=+e.target.value;update()};
+document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>{st.m=b.dataset.m;update()});
+document.querySelectorAll('#lights button').forEach(b=>b.onclick=()=>{st.l=b.dataset.l;update()});
+$('next').onclick=()=>{if(st.step<4){st.step++;st.act=st.step;show()}};
+document.querySelectorAll('.card').forEach(c=>c.addEventListener('pointerdown',()=>{const i=+c.dataset.s;if(i!==st.act){st.act=i;show()}}));
+show();
+}
+</script>
+</body>
+</html>
